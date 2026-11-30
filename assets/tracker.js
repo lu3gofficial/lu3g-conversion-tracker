@@ -69,6 +69,50 @@
 		return { st: st, updated: updated };
 	}
 
+	/**
+	 * Avviso a GTM quando il banner aggiorna il consenso (1.4.0). I CMP installati sul sito (es. il plugin Iubenda)
+	 * mandano a Google solo gtag('consent', 'update', …), che in GTM non è un evento: i tag che aspettano il consenso
+	 * (es. il pixel Meta "LU3G - Meta - Pixel base") partirebbero solo dalla pagina successiva. Dopo ogni "update" il
+	 * tracker mette nel dataLayer l'evento lu3g_consent_update, incluso nell'attivatore "eventi del CMP".
+	 * Si guarda il dataLayer a ogni push (anche quelli di GTM) e, per sicurezza, ogni secondo per due minuti.
+	 */
+	( function watchConsentUpdates() {
+		var seen = 0;
+		function scan() {
+			var a = window[ DL ];
+			if ( ! a || typeof a.length !== 'number' ) {
+				return;
+			}
+			var found = false;
+			for ( ; seen < a.length; seen++ ) {
+				var e = a[ seen ];
+				if ( e && typeof e === 'object' && e[ 0 ] === 'consent' && e[ 1 ] === 'update' ) {
+					found = true;
+				}
+			}
+			if ( found ) {
+				window.setTimeout( function () {
+					dl().push( { event: 'lu3g_consent_update' } );
+				}, 0 );
+			}
+		}
+		var arr = dl();
+		var orig = arr.push;
+		arr.push = function () {
+			var r = orig.apply( this, arguments );
+			scan();
+			return r;
+		};
+		scan();
+		var n = 0;
+		var t = window.setInterval( function () {
+			scan();
+			if ( ++n >= 120 ) {
+				window.clearInterval( t );
+			}
+		}, 1000 );
+	} )();
+
 	/** @return {{ready: boolean, source: string, reason: string, analytics_storage, ad_storage, ad_user_data, ad_personalization}} */
 	function consentState() {
 		var out = { ready: false, source: C.consent, reason: '' };

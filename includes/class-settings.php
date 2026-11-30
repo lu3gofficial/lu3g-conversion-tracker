@@ -60,6 +60,11 @@ final class LU3G_CT_Settings {
 			'gtm_ga4_id'      => '',
 			'gtm_ads_id'      => '',
 			'gtm_labels'      => array(),     // conversion_key => etichetta Ads
+			// Container nuovo (1.4.0): per i siti senza GTM, un container completo generato da zero.
+			'gtm_iubenda'     => 'site',      // site = Iubenda già sul sito (plugin/codice) · gtm = dentro GTM · none
+			'gtm_iubenda_url' => '',          // https://embeds.iubenda.com/widgets/<id>.js (solo con "gtm")
+			'gtm_linker_domains' => '',       // domini per il linker tra domini, separati da virgola (facoltativo)
+			'load_gtm'        => false,       // il plugin inserisce il codice di GTM (ID in container_id)
 		);
 	}
 
@@ -88,7 +93,7 @@ final class LU3G_CT_Settings {
 	public static function get() {
 		$s = get_option( self::OPTION, array() );
 		$s = array_merge( self::defaults(), is_array( $s ) ? array_intersect_key( $s, self::defaults() ) : array() );
-		foreach ( array( 'forms_enabled', 'ec', 'test_mode', 'admins_test', 'contacts', 'ch_whatsapp', 'ch_phone', 'ch_email', 'meta_base', 'has_linker' ) as $k ) {
+		foreach ( array( 'forms_enabled', 'ec', 'test_mode', 'admins_test', 'contacts', 'ch_whatsapp', 'ch_phone', 'ch_email', 'meta_base', 'has_linker', 'load_gtm' ) as $k ) {
 			$s[ $k ] = (bool) $s[ $k ];
 		}
 		$s['channels'] = is_array( $s['channels'] ) ? array_values( $s['channels'] ) : self::channel_presets();
@@ -102,7 +107,7 @@ final class LU3G_CT_Settings {
 	public static function save( array $in ) {
 		$cur    = self::get();
 		$errors = array();
-		foreach ( array( 'forms_enabled', 'ec', 'test_mode', 'admins_test', 'contacts', 'ch_whatsapp', 'ch_phone', 'ch_email', 'meta_base', 'has_linker' ) as $k ) {
+		foreach ( array( 'forms_enabled', 'ec', 'test_mode', 'admins_test', 'contacts', 'ch_whatsapp', 'ch_phone', 'ch_email', 'meta_base', 'has_linker', 'load_gtm' ) as $k ) {
 			if ( array_key_exists( $k, $in ) ) {
 				$cur[ $k ] = filter_var( $in[ $k ], FILTER_VALIDATE_BOOLEAN );
 			}
@@ -255,8 +260,50 @@ final class LU3G_CT_Settings {
 			}
 			$cur['gtm_labels'] = $labels;
 		}
+		if ( array_key_exists( 'gtm_iubenda', $in ) ) {
+			$cur['gtm_iubenda'] = in_array( $in['gtm_iubenda'], array( 'site', 'gtm', 'none' ), true ) ? $in['gtm_iubenda'] : 'site';
+		}
+		if ( array_key_exists( 'gtm_iubenda_url', $in ) ) {
+			$raw = trim( (string) $in['gtm_iubenda_url'] );
+			$url = self::iubenda_widget_url( $raw );
+			if ( '' !== $raw && '' === $url ) {
+				$errors['gtm_iubenda_url'] = __( 'Codice Iubenda non valido: incolla il codice unico di Iubenda (contiene embeds.iubenda.com/widgets/…js) o solo il suo indirizzo.', 'lu3g-conversion-tracker' );
+			} else {
+				$cur['gtm_iubenda_url'] = $url;
+			}
+		}
+		if ( array_key_exists( 'gtm_linker_domains', $in ) ) {
+			$out = array();
+			foreach ( preg_split( '/[\s,;]+/', strtolower( (string) $in['gtm_linker_domains'] ) ) as $d ) {
+				$d = preg_replace( '#^https?://#', '', trim( $d ) );
+				$d = preg_replace( '~[/?#].*$~', '', $d );
+				if ( '' === $d ) {
+					continue;
+				}
+				if ( ! preg_match( '/^([a-z0-9-]+\.)+[a-z]{2,}$/', $d ) ) {
+					/* translators: %s: dominio */
+					$errors['gtm_linker_domains'] = sprintf( __( 'Dominio non valido: %s', 'lu3g-conversion-tracker' ), $d );
+					continue;
+				}
+				$out[] = $d;
+			}
+			if ( empty( $errors['gtm_linker_domains'] ) ) {
+				$cur['gtm_linker_domains'] = implode( ', ', array_unique( $out ) );
+			}
+		}
 		update_option( self::OPTION, $cur, false );
 		return $errors;
+	}
+
+	/**
+	 * Indirizzo del codice unico di Iubenda (https://embeds.iubenda.com/widgets/<id>.js), anche se si incolla tutto il
+	 * tag <script>. Vuoto se non valido.
+	 */
+	public static function iubenda_widget_url( $raw ) {
+		if ( preg_match( '#(?:https?:)?//embeds\.iubenda\.com/widgets/([a-z0-9-]{8,64})\.js#i', (string) $raw, $m ) ) {
+			return 'https://embeds.iubenda.com/widgets/' . strtolower( $m[1] ) . '.js';
+		}
+		return '';
 	}
 
 	/* ------------------------------------------------------------------ impostazioni del form */

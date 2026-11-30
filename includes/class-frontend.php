@@ -21,12 +21,46 @@ final class LU3G_CT_Frontend {
 		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'enqueue' ), 20 );
 		add_filter( 'rocket_delay_js_exclusions', array( __CLASS__, 'rocket_exclusions' ) );
 		add_filter( 'rocket_exclude_js', array( __CLASS__, 'rocket_exclusions' ) );
+		// Codice di GTM (1.4.0), solo se attivato: per i siti che non hanno GTM installato in altro modo.
+		add_action( 'wp_head', array( __CLASS__, 'gtm_head' ), 20 );
+		add_action( 'wp_body_open', array( __CLASS__, 'gtm_body' ), 1 );
+	}
+
+	/** ID del container da inserire, o vuoto se l'opzione è spenta o la pagina è esclusa. */
+	private static function gtm_id() {
+		$g = LU3G_CT_Settings::get();
+		if ( ! $g['load_gtm'] || '' === $g['container_id'] || self::skip() ) {
+			return '';
+		}
+		return $g['container_id'];
+	}
+
+	/**
+	 * Codice di GTM nel <head>. Priorità 20: dopo i banner dei cookie che si agganciano prima (es. il plugin Iubenda),
+	 * così lo stato predefinito del consenso è già nel dataLayer quando GTM parte.
+	 */
+	public static function gtm_head() {
+		$id = self::gtm_id();
+		if ( '' === $id ) {
+			return;
+		}
+		$dl = LU3G_CT_Settings::get()['datalayer'];
+		echo "<!-- Google Tag Manager (LU3G Conversion Tracker) -->\n<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script'," . wp_json_encode( $dl ) . ',' . wp_json_encode( $id ) . ");</script>\n<!-- End Google Tag Manager -->\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- ID e nome validati, codato con wp_json_encode
+	}
+
+	public static function gtm_body() {
+		$id = self::gtm_id();
+		if ( '' === $id ) {
+			return;
+		}
+		echo '<noscript><iframe src="' . esc_url( 'https://www.googletagmanager.com/ns.html?id=' . $id ) . '" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>' . "\n";
 	}
 
 	public static function rocket_exclusions( $list ) {
 		$list   = is_array( $list ) ? $list : array();
 		$list[] = 'lu3g-conversion-tracker/assets/';
 		$list[] = 'lu3gCTConfig';
+		$list[] = 'googletagmanager.com/gtm.js'; // codice di GTM inserito dal plugin (1.4.0): non va ritardato
 		return $list;
 	}
 

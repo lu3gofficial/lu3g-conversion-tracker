@@ -1,5 +1,25 @@
 # Registro delle modifiche
 
+## 1.4.0
+- **Container nuovo** (scheda GTM), per i siti che non hanno ancora GTM: il plugin genera da zero un container
+  completo con gli ID inseriti, da importare in un container appena creato. Non si parte più dal container di un altro
+  cliente (successo: un container di un altro sito, con il suo banner Iubenda, i suoi ID e un linker verso domini di
+  altri clienti, usato come base).
+  - Contiene solo ciò per cui c'è l'ID, niente `SOSTITUISCI`: tag Google di GA4 (visite) + eventi moduli e contatti;
+    conversioni Google Ads per le chiavi con etichetta; pixel Meta base (solo con il consenso marketing) + Lead e
+    Contact; linker conversioni, con i domini collegati se indicati.
+  - Iubenda: "già sul sito" (nessun tag nel container, niente doppio banner), "dentro GTM" (modello ufficiale della
+    Galleria, tutto negato di serie, eventi in GTM; basta incollare il codice unico di Iubenda) o nessuno.
+  - Il download si blocca con un messaggio se manca qualcosa (nessun ID, ID Ads senza etichette, Iubenda in GTM senza
+    codice). Riepilogo nel pannello di cosa conterrà il file.
+- **Inserisci GTM nel sito** (Impostazioni, spento di serie): il plugin aggiunge il codice di Google Tag Manager con
+  l'ID impostato, dopo i banner dei cookie; escluso dal "ritarda JavaScript" di WP Rocket.
+- **Consenso dato dopo il caricamento con il CMP sul sito** (es. plugin Iubenda): il tracker mette nel dataLayer
+  l'evento `lu3g_consent_update` dopo ogni `gtag('consent', 'update', …)`, incluso nell'attivatore "eventi del CMP".
+  Così il pixel Meta parte già nella pagina in cui il visitatore accetta (prima: dalla pagina successiva). Vale anche
+  per i file "solo LU3G" e "completo" generati da ora.
+- Prove: `tests/fresh.test.php` (34 prove sul container nuovo).
+
 ## 1.3.0
 - **File completo per GTM** (scheda GTM): carichi l'export del container live e il plugin restituisce tutto il
   container con gli elementi LU3G aggiunti o aggiornati. Si può importare anche con "Sovrascrivi" senza perdere niente.

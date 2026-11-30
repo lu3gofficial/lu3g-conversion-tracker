@@ -19,6 +19,7 @@ final class LU3G_CT_Admin {
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ), 20 ); // dopo LU3G Hub (priorità 10)
 		add_action( 'wp_ajax_lu3g_ct', array( __CLASS__, 'ajax' ) );
 		add_action( 'admin_post_lu3g_ct_gtm', array( __CLASS__, 'download_gtm' ) );
+		add_action( 'admin_post_lu3g_ct_gtm_new', array( __CLASS__, 'download_gtm_new' ) );
 		add_action( 'admin_post_lu3g_ct_tpl', array( __CLASS__, 'download_tpl' ) );
 		add_action( 'admin_post_lu3g_ct_tpl_consent', array( __CLASS__, 'download_tpl_consent' ) );
 		add_action( 'admin_post_lu3g_ct_report', array( __CLASS__, 'download_report' ) );
@@ -224,7 +225,8 @@ final class LU3G_CT_Admin {
 		self::field( 'conversion_key', __( 'Chiave conversione Ads dei form', 'lu3g-conversion-tracker' ), $g['conversion_key'], __( 'Nome logico collegato in GTM a ID ed etichetta. Vuoto: nessuna conversione Ads.', 'lu3g-conversion-tracker' ) );
 		self::field( 'country', __( 'Paese dei telefoni', 'lu3g-conversion-tracker' ), $g['country'], __( 'Per i numeri scritti senza prefisso. Es. IT.', 'lu3g-conversion-tracker' ) );
 		echo '</div><h4>' . esc_html__( 'Google Tag Manager', 'lu3g-conversion-tracker' ) . '</h4><div class="ct-grid">';
-		self::field( 'container_id', __( 'ID del container atteso', 'lu3g-conversion-tracker' ), $g['container_id'], __( 'GTM-XXXXXXX, solo per la diagnostica.', 'lu3g-conversion-tracker' ) );
+		self::field( 'container_id', __( 'ID del container GTM', 'lu3g-conversion-tracker' ), $g['container_id'], __( 'GTM-XXXXXXX. Serve alla diagnostica e, se attivi l\'opzione qui sotto, è il container che il plugin carica sul sito.', 'lu3g-conversion-tracker' ) );
+		self::toggle( 'load_gtm', __( 'Inserisci GTM nel sito', 'lu3g-conversion-tracker' ), $g['load_gtm'], __( 'Il plugin aggiunge il codice di Google Tag Manager con l\'ID qui sopra. Attivalo solo se GTM non è già installato in altro modo (tema, WPCode, altro plugin): due codici caricano GTM due volte.', 'lu3g-conversion-tracker' ) );
 		self::field( 'datalayer', __( 'Nome del dataLayer', 'lu3g-conversion-tracker' ), $g['datalayer'], __( 'Predefinito dataLayer.', 'lu3g-conversion-tracker' ) );
 		self::field( 'consent_events', __( 'Eventi del banner in GTM (regex)', 'lu3g-conversion-tracker' ), $g['consent_events'], __( 'Attivatore del tag "LU3G - Ponte consenso". Iubenda: ^iubenda_.', 'lu3g-conversion-tracker' ) );
 		echo '</div><h4>' . esc_html__( 'Test', 'lu3g-conversion-tracker' ) . '</h4><div class="ct-grid">';
@@ -373,6 +375,38 @@ final class LU3G_CT_Admin {
 		echo '<button type="button" class="ct-linkbtn" data-ch-remove aria-label="' . esc_attr__( 'Togli il canale', 'lu3g-conversion-tracker' ) . '">' . esc_html__( 'Togli', 'lu3g-conversion-tracker' ) . '</button></div>';
 	}
 
+	/**
+	 * Container nuovo (1.4.0): per un sito che non ha ancora GTM. Un file completo generato da zero con gli ID inseriti,
+	 * da importare in un container appena creato. Non si parte dal container di un altro cliente.
+	 */
+	private static function card_gtm_new( array $g ) {
+		$problems = LU3G_CT_GTM::fresh_problems();
+		echo '<div class="ct-card"><h3>' . esc_html__( 'Container nuovo (sito senza GTM)', 'lu3g-conversion-tracker' ) . '</h3>';
+		echo '<p class="ct-help">' . esc_html__( 'Per un sito che non ha ancora Google Tag Manager: il plugin genera da zero un container completo con gli ID qui sopra. Contiene solo quello per cui c\'è l\'ID, niente da sostituire dopo. Non usare come base il container di un altro sito.', 'lu3g-conversion-tracker' ) . '</p>';
+		echo '<ul class="ct-list">';
+		foreach ( LU3G_CT_GTM::fresh_summary() as $line ) {
+			echo '<li>' . esc_html( $line ) . '</li>';
+		}
+		echo '<li>' . esc_html__( 'Eventi LU3G (moduli e contatti), ponte del consenso, diagnostica.', 'lu3g-conversion-tracker' ) . '</li></ul>';
+		if ( $problems ) {
+			echo '<p class="ct-warn">' . esc_html( implode( ' ', $problems ) ) . '</p>';
+		} else {
+			echo '<div class="ct-inline"><a class="ct-btn ct-btn--primary" href="' . esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=lu3g_ct_gtm_new' ), 'lu3g_ct_dl' ) ) . '">' . esc_html__( 'Scarica il container nuovo', 'lu3g-conversion-tracker' ) . '</a></div>';
+		}
+		echo '<ol class="ct-steps">';
+		$steps = array(
+			__( 'Salva gli ID qui sopra (il riepilogo si aggiorna dopo il salvataggio).', 'lu3g-conversion-tracker' ),
+			__( 'In GTM crea un container nuovo (Web) per il sito e copia il suo ID GTM-… in Impostazioni → Google Tag Manager.', 'lu3g-conversion-tracker' ),
+			__( 'Nel container nuovo: Amministrazione → Importa container → questo file → area di lavoro Esistente → Sovrascrivi (il container è vuoto, non si perde nulla).', 'lu3g-conversion-tracker' ),
+			__( 'Codice di GTM sul sito: attiva "Inserisci GTM nel sito" in Impostazioni, oppure installalo come preferisci (una volta sola).', 'lu3g-conversion-tracker' ),
+			__( 'Anteprima in GTM: prima della scelta sul banner non deve partire niente di Meta; dopo "Accetta" partono GA4, Ads e Meta. Poi Invia → Pubblica.', 'lu3g-conversion-tracker' ),
+		);
+		foreach ( $steps as $s ) {
+			echo '<li>' . esc_html( $s ) . '</li>';
+		}
+		echo '</ol></div>';
+	}
+
 	private static function tab_gtm( array $g ) {
 		$keys    = LU3G_CT_GTM::conversion_keys();
 		$events  = LU3G_CT_GTM::form_events();
@@ -388,11 +422,26 @@ final class LU3G_CT_Admin {
 		foreach ( $keys as $k ) {
 			self::field( 'gtm_labels[' . $k . ']', $k, $g['gtm_labels'][ $k ] ?? '', __( 'Etichetta (Conversion Label). Vuota: questa chiave non va ad Ads.', 'lu3g-conversion-tracker' ) );
 		}
+		echo '</div><h4>' . esc_html__( 'Solo per il container nuovo (siti senza GTM)', 'lu3g-conversion-tracker' ) . '</h4><div class="ct-grid">';
+		$iub = array(
+			'site' => __( 'Già installato sul sito (plugin o codice di Iubenda)', 'lu3g-conversion-tracker' ),
+			'gtm'  => __( 'Dentro GTM (il container carica il banner)', 'lu3g-conversion-tracker' ),
+			'none' => __( 'Nessun Iubenda', 'lu3g-conversion-tracker' ),
+		);
+		echo '<label class="ct-field"><span>' . esc_html__( 'Iubenda', 'lu3g-conversion-tracker' ) . '</span><select name="gtm_iubenda">';
+		foreach ( $iub as $v => $l ) {
+			echo '<option value="' . esc_attr( $v ) . '"' . selected( $g['gtm_iubenda'], $v, false ) . '>' . esc_html( $l ) . '</option>';
+		}
+		echo '</select><small class="ct-help">' . esc_html__( 'Mai in tutti e due i posti: comparirebbero due banner. Se Iubenda è già sul sito, il container non la include.', 'lu3g-conversion-tracker' ) . '</small></label>';
+		self::field( 'gtm_iubenda_url', __( 'Codice unico di Iubenda (solo "Dentro GTM")', 'lu3g-conversion-tracker' ), $g['gtm_iubenda_url'], __( 'Iubenda → il sito → "Unified embedding code": incolla il codice o solo l\'indirizzo embeds.iubenda.com/widgets/….js.', 'lu3g-conversion-tracker' ) );
+		self::field( 'gtm_linker_domains', __( 'Altri domini da collegare (facoltativo)', 'lu3g-conversion-tracker' ), $g['gtm_linker_domains'], __( 'Solo se il visitatore passa a un altro sito dello stesso cliente (es. shop su un altro dominio). Separati da virgola. Vuoto: nessun collegamento.', 'lu3g-conversion-tracker' ) );
 		echo '</div></div>';
 		self::savebar();
 		echo '</form>';
 
-		echo '<div class="ct-card"><h3>' . esc_html__( 'File completo per GTM (consigliato)', 'lu3g-conversion-tracker' ) . '</h3>';
+		self::card_gtm_new( $g );
+
+		echo '<div class="ct-card"><h3>' . esc_html__( 'File completo per GTM (container già in uso)', 'lu3g-conversion-tracker' ) . '</h3>';
 		if ( $missing ) {
 			echo '<p class="ct-warn">' . esc_html__( 'Mancano ancora: ', 'lu3g-conversion-tracker' ) . esc_html( implode( '; ', $missing ) ) . '. ' . esc_html__( 'Nel file restano come SOSTITUISCI.', 'lu3g-conversion-tracker' ) . '</p>';
 		}
@@ -638,6 +687,20 @@ final class LU3G_CT_Admin {
 		header( 'Content-Type: application/json; charset=utf-8' );
 		header( 'Content-Disposition: attachment; filename="lu3g-SOLO-LU3G-importa-con-UNISCI-' . gmdate( 'Ymd' ) . '.json"' );
 		echo wp_json_encode( LU3G_CT_GTM::container(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- JSON da scaricare
+		exit;
+	}
+
+	public static function download_gtm_new() {
+		self::guard_download();
+		$problems = LU3G_CT_GTM::fresh_problems();
+		if ( $problems ) {
+			wp_die( esc_html( implode( ' ', $problems ) ), esc_html__( 'Container nuovo', 'lu3g-conversion-tracker' ), array( 'back_link' => true ) );
+		}
+		$g    = LU3G_CT_Settings::get();
+		$name = 'lu3g-CONTAINER-NUOVO-' . ( '' !== $g['container_id'] ? $g['container_id'] . '-' : '' ) . gmdate( 'Ymd-Hi' ) . '.json';
+		header( 'Content-Type: application/json; charset=utf-8' );
+		header( 'Content-Disposition: attachment; filename="' . $name . '"' );
+		echo wp_json_encode( LU3G_CT_GTM::container( true ), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- JSON da scaricare
 		exit;
 	}
 

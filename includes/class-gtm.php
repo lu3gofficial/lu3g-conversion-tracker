@@ -28,6 +28,20 @@ final class LU3G_CT_GTM {
 	const ACCOUNT   = '6000000000';
 	const CONTAINER = '100000000';
 	const ALL_PAGES = '2147479553';
+	/** Attivatori di sistema di GTM: "Inizializzazione consenso - Tutte le pagine" e "Inizializzazione - Tutte le pagine". */
+	const CONSENT_INIT = '2147479572';
+	const INIT         = '2147479573';
+	/** Evento che il tracker mette nel dataLayer quando il banner aggiorna il consenso (1.4.0). */
+	const CONSENT_UPDATE_EVENT = 'lu3g_consent_update';
+	/** Modello ufficiale di Iubenda nella Galleria modelli di GTM (gtm/iubenda-cs.tpl). */
+	const IUBENDA_GALLERY = array(
+		'host'              => 'github.com',
+		'owner'             => 'iubenda',
+		'repository'        => 'gtm-cookie-solution',
+		'version'           => '57760e40eebf8b1973d66d0addbff686ad8faa3c',
+		'signature'         => '47dd8b63413a01c930df707010e8557751de5458864cfa27999c457a40080b39',
+		'galleryTemplateId' => 'KFGZD',
+	);
 
 	/** Eventi dei form (globale + alternativi dei form attivi). */
 	public static function form_events() {
@@ -56,14 +70,23 @@ final class LU3G_CT_GTM {
 		return array_values( array_unique( array_filter( $keys ) ) );
 	}
 
-	public static function container() {
+	/**
+	 * @param bool $fresh Container nuovo (1.4.0): per un sito senza GTM. Oltre agli elementi LU3G contiene il tag Google
+	 *                    di GA4 (visite), il modello Iubenda se scelto "dentro GTM" e il linker; crea solo ciò per cui
+	 *                    c'è l'ID (niente SOSTITUISCI). Si importa in un container appena creato.
+	 */
+	public static function container( $fresh = false ) {
 		$g        = LU3G_CT_Settings::get();
 		$events   = self::form_events();
 		$contact  = $g['contact_event'];
 		$all      = array_values( array_unique( array_merge( $events, array( $contact ) ) ) );
 		$labels   = $g['gtm_labels'];
 		$with_lbl = array_values( array_intersect( self::conversion_keys(), array_keys( array_filter( $labels ) ) ) );
-		if ( ! $with_lbl ) {
+		$has_ga4  = ! $fresh || '' !== $g['gtm_ga4_id'];
+		if ( $fresh && '' === $g['gtm_ads_id'] ) {
+			$with_lbl = array(); // container nuovo senza ID Ads: niente conversioni Ads
+		}
+		if ( ! $with_lbl && ! $fresh ) {
 			// Nessuna etichetta ancora: tag Ads con tutte le chiavi ed etichette SOSTITUISCI_… da compilare dopo l'importazione.
 			$with_lbl = self::conversion_keys();
 		}
@@ -136,10 +159,14 @@ final class LU3G_CT_GTM {
 				),
 			)
 		);
-		$var( 'LU3G - GA4 Measurement ID', 'c', array( array( 'type' => 'TEMPLATE', 'key' => 'value', 'value' => '' !== $g['gtm_ga4_id'] ? $g['gtm_ga4_id'] : 'G-SOSTITUISCI' ) ) );
-		$var( 'LU3G - Ads Conversion ID', 'c', array( array( 'type' => 'TEMPLATE', 'key' => 'value', 'value' => '' !== $g['gtm_ads_id'] ? $g['gtm_ads_id'] : 'SOSTITUISCI' ) ) );
+		if ( $has_ga4 ) {
+			$var( 'LU3G - GA4 Measurement ID', 'c', array( array( 'type' => 'TEMPLATE', 'key' => 'value', 'value' => '' !== $g['gtm_ga4_id'] ? $g['gtm_ga4_id'] : 'G-SOSTITUISCI' ) ) );
+		}
+		if ( ! $fresh || $with_lbl ) {
+			$var( 'LU3G - Ads Conversion ID', 'c', array( array( 'type' => 'TEMPLATE', 'key' => 'value', 'value' => '' !== $g['gtm_ads_id'] ? $g['gtm_ads_id'] : 'SOSTITUISCI' ) ) );
+		}
 		$map = array();
-		foreach ( self::conversion_keys() as $k ) {
+		foreach ( ( $fresh ? $with_lbl : self::conversion_keys() ) as $k ) {
 			$map[] = array(
 				'type' => 'MAP',
 				'map'  => array(
@@ -148,7 +175,8 @@ final class LU3G_CT_GTM {
 				),
 			);
 		}
-		$var(
+		if ( $map ) {
+			$var(
 			'LU3G - Ads Conversion Label',
 			'smm',
 			array(
@@ -156,7 +184,8 @@ final class LU3G_CT_GTM {
 				array( 'type' => 'TEMPLATE', 'key' => 'input', 'value' => '{{LU3G - conversion_key}}' ),
 				array( 'type' => 'LIST', 'key' => 'map', 'list' => $map ),
 			)
-		);
+			);
+		}
 
 		// Attivatori
 		$triggers = array();
@@ -197,7 +226,9 @@ final class LU3G_CT_GTM {
 		$t_contact = $trig( 'LU3G - ' . $contact . ' (produzione)', $re( array( $contact ) ), array( $prod ) );
 		$t_ads     = $with_lbl ? $trig( 'LU3G - conversioni Google Ads (produzione)', $re( $all ), array( $prod, $cond( 'MATCH_REGEX', 'LU3G - conversion_key', $re( $with_lbl ) ) ) ) : null;
 		$t_bridge  = $trig( 'LU3G - tutti gli eventi (bridge diagnostico)', $re( $all ), array() );
-		$t_consent = $trig( 'LU3G - eventi del CMP (ponte consenso)', $g['consent_events'], array() );
+		// Eventi del banner in GTM (es. ^iubenda_) + l'evento del tracker quando il CMP sul sito aggiorna il consenso:
+		// così il pixel Meta parte già nella pagina in cui il visitatore accetta, anche con Iubenda fuori da GTM.
+		$t_consent = $trig( 'LU3G - eventi del CMP (ponte consenso)', '(' . $g['consent_events'] . ')|^' . self::CONSENT_UPDATE_EVENT . '$', array() );
 
 		// Tag
 		$tags = array();
@@ -251,6 +282,7 @@ final class LU3G_CT_GTM {
 			}
 			return array( 'type' => 'LIST', 'key' => 'eventSettingsTable', 'list' => $list );
 		};
+		if ( $has_ga4 ) {
 		$tag(
 			'LU3G - GA4 - eventi form',
 			'gaawe',
@@ -292,6 +324,7 @@ final class LU3G_CT_GTM {
 			array( $t_contact ),
 			'ga4'
 		);
+		}
 		if ( $t_ads ) {
 			$tag(
 				'LU3G - Google Ads - conversioni',
@@ -350,16 +383,57 @@ final class LU3G_CT_GTM {
 				array_merge( $needs_ads_consent, $setup )
 			);
 		}
-		if ( ! $g['has_linker'] ) {
+		$domains = $fresh ? trim( (string) $g['gtm_linker_domains'] ) : '';
+		if ( $fresh || ! $g['has_linker'] ) {
+			$linker = array(
+				array( 'type' => 'BOOLEAN', 'key' => 'enableCrossDomain', 'value' => '' !== $domains ? 'true' : 'false' ),
+				array( 'type' => 'BOOLEAN', 'key' => 'enableUrlPassthrough', 'value' => 'false' ),
+				array( 'type' => 'BOOLEAN', 'key' => 'enableCookieOverrides', 'value' => 'false' ),
+			);
+			if ( '' !== $domains ) {
+				$linker[] = array( 'type' => 'TEMPLATE', 'key' => 'linkerDomains', 'value' => $domains );
+				$linker[] = array( 'type' => 'BOOLEAN', 'key' => 'linkerDecorateForms', 'value' => 'false' );
+				$linker[] = array( 'type' => 'BOOLEAN', 'key' => 'linkerUrlPosition', 'value' => 'false' );
+			}
+			$tag( 'LU3G - Linker conversioni', 'gclidw', $linker, array( $fresh ? self::INIT : self::ALL_PAGES ) );
+		}
+		$iubenda = $fresh && 'gtm' === $g['gtm_iubenda'] && '' !== $g['gtm_iubenda_url'];
+		if ( $fresh && $has_ga4 ) {
+			// Tag Google di GA4: visite delle pagine e configurazione per gli eventi LU3G. Consent Mode lo gestisce da solo.
 			$tag(
-				'LU3G - Linker conversioni',
-				'gclidw',
+				'LU3G - GA4 - Tag Google',
+				'googtag',
+				array( array( 'type' => 'TEMPLATE', 'key' => 'tagId', 'value' => $g['gtm_ga4_id'] ) ),
+				array( self::INIT ),
+				'ga4'
+			);
+		}
+		if ( $iubenda ) {
+			// Banner Iubenda dentro GTM (modello ufficiale della Galleria): parte per primo, tutto negato finché il visitatore
+			// non sceglie, eventi iubenda_* nel dataLayer per il ponte del consenso e il pixel Meta.
+			$p = function ( $type, $key, $value ) {
+				return array( 'type' => $type, 'key' => $key, 'value' => $value );
+			};
+			$tag(
+				'LU3G - Iubenda (banner dei cookie)',
+				'cvt_KFGZD',
 				array(
-					array( 'type' => 'BOOLEAN', 'key' => 'enableCrossDomain', 'value' => 'false' ),
-					array( 'type' => 'BOOLEAN', 'key' => 'enableUrlPassthrough', 'value' => 'false' ),
-					array( 'type' => 'BOOLEAN', 'key' => 'enableCookieOverrides', 'value' => 'false' ),
+					$p( 'TEMPLATE', 'purposeBasic', 'denied' ),
+					$p( 'TEMPLATE', 'purposeExperience', 'denied' ),
+					$p( 'TEMPLATE', 'purposeMeasurement', 'denied' ),
+					$p( 'TEMPLATE', 'purposeAdvertising', 'denied' ),
+					$p( 'TEMPLATE', 'waitForUpdate', '2000' ),
+					$p( 'BOOLEAN', 'urlPassthrough', 'true' ),
+					$p( 'BOOLEAN', 'adsDataRedaction', 'true' ),
+					$p( 'BOOLEAN', 'uet', 'false' ),
+					$p( 'TEMPLATE', 'embedCS', 'jeeg' ),
+					$p( 'TEMPLATE', 'jeegUrl', $g['gtm_iubenda_url'] ),
+					$p( 'BOOLEAN', 'emitGtmEvents', 'true' ),
+					$p( 'BOOLEAN', 'enableDefaultConsentFromStorage', 'false' ),
+					$p( 'TEMPLATE', 'storageType', 'cookie' ),
+					$p( 'TEMPLATE', 'storageIdType', 'siteId' ),
 				),
-				array( self::ALL_PAGES )
+				array( self::CONSENT_INIT )
 			);
 		}
 		$tag( 'LU3G - Bridge diagnostico', 'cvt_' . self::CONTAINER . '_1', array(), array( $t_bridge ) );
@@ -368,6 +442,33 @@ final class LU3G_CT_GTM {
 
 		$tpl  = (string) file_get_contents( LU3G_CT_PATH . 'gtm/lu3g-ct-bridge.tpl' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- file locale del plugin
 		$tpl2 = (string) file_get_contents( LU3G_CT_PATH . 'gtm/lu3g-ct-consent.tpl' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- file locale del plugin
+
+		$templates = array(
+			array(
+				'accountId'    => self::ACCOUNT,
+				'containerId'  => self::CONTAINER,
+				'templateId'   => '1',
+				'name'         => 'LU3G CT Bridge',
+				'templateData' => $tpl,
+			),
+			array(
+				'accountId'    => self::ACCOUNT,
+				'containerId'  => self::CONTAINER,
+				'templateId'   => '2',
+				'name'         => 'LU3G CT Consent',
+				'templateData' => $tpl2,
+			),
+		);
+		if ( $iubenda ) {
+			$templates[] = array(
+				'accountId'        => self::ACCOUNT,
+				'containerId'      => self::CONTAINER,
+				'templateId'       => '3',
+				'name'             => 'iubenda Privacy Controls and Cookie Solution',
+				'templateData'     => (string) file_get_contents( LU3G_CT_PATH . 'gtm/iubenda-cs.tpl' ), // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- file locale del plugin
+				'galleryReference' => self::IUBENDA_GALLERY,
+			);
+		}
 
 		return array(
 			'exportFormatVersion' => 2,
@@ -381,8 +482,8 @@ final class LU3G_CT_GTM {
 					'path'         => 'accounts/' . self::ACCOUNT . '/containers/' . self::CONTAINER,
 					'accountId'    => self::ACCOUNT,
 					'containerId'  => self::CONTAINER,
-					// Il nome compare nella schermata di importazione di GTM: ricorda di usare Unisci.
-					'name'         => 'SOLO LU3G - importa con UNISCI, non Sovrascrivi',
+					// Il nome compare nella schermata di importazione di GTM.
+					'name'         => $fresh ? 'LU3G - container nuovo (da importare in un container vuoto)' : 'SOLO LU3G - importa con UNISCI, non Sovrascrivi',
 					'publicId'     => '' !== $g['container_id'] ? $g['container_id'] : 'GTM-XXXXXXX',
 					'usageContext' => array( 'WEB' ),
 				),
@@ -397,24 +498,48 @@ final class LU3G_CT_GTM {
 						'name'        => 'Event',
 					),
 				),
-				'customTemplate'     => array(
-					array(
-						'accountId'    => self::ACCOUNT,
-						'containerId'  => self::CONTAINER,
-						'templateId'   => '1',
-						'name'         => 'LU3G CT Bridge',
-						'templateData' => $tpl,
-					),
-					array(
-						'accountId'    => self::ACCOUNT,
-						'containerId'  => self::CONTAINER,
-						'templateId'   => '2',
-						'name'         => 'LU3G CT Consent',
-						'templateData' => $tpl2,
-					),
-				),
+				'customTemplate'     => $templates,
 			),
 		);
+	}
+
+	/**
+	 * Container nuovo: cosa manca o non torna prima di scaricarlo. Vuoto = si può scaricare.
+	 *
+	 * @return string[]
+	 */
+	public static function fresh_problems() {
+		$g   = LU3G_CT_Settings::get();
+		$out = array();
+		if ( '' === $g['gtm_ga4_id'] && '' === $g['gtm_ads_id'] && '' === $g['meta_pixel_id'] ) {
+			$out[] = __( 'Inserisci almeno un ID: GA4, Google Ads o pixel Meta.', 'lu3g-conversion-tracker' );
+		}
+		if ( '' !== $g['gtm_ads_id'] && ! array_intersect( self::conversion_keys(), array_keys( array_filter( $g['gtm_labels'] ) ) ) ) {
+			$out[] = __( 'Hai l\'ID di Google Ads ma nessuna etichetta di conversione: senza etichette Ads non riceve nulla.', 'lu3g-conversion-tracker' );
+		}
+		if ( 'gtm' === $g['gtm_iubenda'] && '' === $g['gtm_iubenda_url'] ) {
+			$out[] = __( 'Hai scelto Iubenda dentro GTM: incolla il codice unico di Iubenda.', 'lu3g-conversion-tracker' );
+		}
+		return $out;
+	}
+
+	/** Cosa conterrà il container nuovo, per il riepilogo nel pannello. */
+	public static function fresh_summary() {
+		$g      = LU3G_CT_Settings::get();
+		$labels = array_intersect( self::conversion_keys(), array_keys( array_filter( $g['gtm_labels'] ) ) );
+		$out    = array();
+		$out[]  = '' !== $g['gtm_ga4_id'] ? sprintf( /* translators: %s: ID */ __( 'GA4 %s: tag Google (visite) + eventi moduli e contatti', 'lu3g-conversion-tracker' ), $g['gtm_ga4_id'] ) : __( 'GA4: no (manca l\'ID)', 'lu3g-conversion-tracker' );
+		$out[]  = ( '' !== $g['gtm_ads_id'] && $labels ) ? sprintf( /* translators: 1: ID, 2: chiavi */ __( 'Google Ads %1$s: conversioni per %2$s', 'lu3g-conversion-tracker' ), $g['gtm_ads_id'], implode( ', ', $labels ) ) : __( 'Google Ads: no (mancano ID o etichette)', 'lu3g-conversion-tracker' );
+		$out[]  = '' !== $g['meta_pixel_id'] ? sprintf( /* translators: %s: ID */ __( 'Meta %s: pixel base (solo con il consenso) + Lead e Contact', 'lu3g-conversion-tracker' ), $g['meta_pixel_id'] ) . ( $g['meta_base'] ? '' : ' ' . __( '(pixel base escluso nelle impostazioni)', 'lu3g-conversion-tracker' ) ) : __( 'Meta: no (manca l\'ID del pixel)', 'lu3g-conversion-tracker' );
+		if ( 'gtm' === $g['gtm_iubenda'] ) {
+			$out[] = __( 'Iubenda: banner dentro GTM (modello ufficiale), tutto negato finché il visitatore non sceglie', 'lu3g-conversion-tracker' );
+		} elseif ( 'site' === $g['gtm_iubenda'] ) {
+			$out[] = __( 'Iubenda: già sul sito, nessun tag Iubenda nel container (niente doppio banner)', 'lu3g-conversion-tracker' );
+		} else {
+			$out[] = __( 'Banner dei cookie: nessuno gestito dal container', 'lu3g-conversion-tracker' );
+		}
+		$out[] = '' !== $g['gtm_linker_domains'] ? sprintf( /* translators: %s: domini */ __( 'Linker conversioni con i domini: %s', 'lu3g-conversion-tracker' ), $g['gtm_linker_domains'] ) : __( 'Linker conversioni (senza altri domini)', 'lu3g-conversion-tracker' );
+		return $out;
 	}
 
 	/** Elementi ancora da sostituire nel JSON (ID mancanti). */

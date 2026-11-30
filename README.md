@@ -163,7 +163,15 @@ GA4 "User-provided data" richiede un'integrazione separata e non è attiva. `lea
 `generate_lead` va fatto apposta e in sostituzione.
 
 ## Configurazione GTM
-Pannello → **GTM**: inserisci ID GA4, ID conversione Ads ed etichette per chiave. Poi i file sono due:
+Pannello → **GTM**: inserisci ID GA4, ID conversione Ads ed etichette per chiave (e l'ID del pixel Meta se serve).
+Poi i file sono tre:
+
+- **Container nuovo (sito senza GTM, 1.4.0).** Generato da zero con gli ID inseriti: tag Google di GA4 (visite),
+  eventi LU3G, conversioni Ads per le chiavi con etichetta, pixel Meta solo con il consenso, linker (con altri domini se
+  indicati), Iubenda dentro GTM con il modello ufficiale oppure niente Iubenda se è già sul sito. Crea solo ciò per cui
+  c'è l'ID, niente `SOSTITUISCI`; il download si blocca se manca qualcosa. Si importa con Sovrascrivi in un container
+  appena creato. Non usare come base il container di un altro sito. Il codice di GTM lo può inserire il plugin
+  (Impostazioni → "Inserisci GTM nel sito").
 
 - **File completo (consigliato).** Esporta da GTM il container live (Amministrazione → Esporta container), caricalo nel
   pannello e scarica il container completo: tutti gli elementi del sito restano come sono (stessi ID, cartelle, pausa),
