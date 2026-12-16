@@ -1,5 +1,18 @@
 # Registro delle modifiche
 
+## 1.5.0
+- **Eventi da altri plugin LU3G**: nuova funzione `window.lu3gCT.track( spec )` (Promise). Stesse regole dei form:
+  schema `lu3g`, isolamento, `test_mode`, email e telefono normalizzati e cifrati (SHA-256) solo con `ad_user_data`
+  concesso e conversioni avanzate attive; mai in chiaro nel dataLayer, mai salvati. Campi ammessi in più:
+  `transaction_id`, `item_id`, `item_name`, `quantity`, e nello stesso evento `ecommerce` (GA4) e chiavi `lu3g_*`.
+  Evento `lu3g_ct_ready` sul documento quando l'API è pronta. Compare anche nella sessione di verifica.
+- **Prenotazioni pagate (LU3G Booking 0.10.14)**: con LU3G Booking attivo il container contiene l'evento `purchase`
+  (`source` = `lu3g_booking`): tag GA4 "prenotazione pagata" con `transaction_id`, valore e valuta (senza dati
+  personali), conversione Google Ads sulla chiave `booking` (etichetta da inserire nella scheda GTM) con le conversioni
+  avanzate, `Purchase` di Meta se c'è il pixel. Le prove e i pagamenti con le chiavi di test di Stripe arrivano con
+  `test_mode: true` e gli attivatori di produzione li escludono.
+- Dopo l'aggiornamento: inserisci l'etichetta Ads della chiave `booking`, rigenera il container e importalo in GTM.
+
 ## 1.4.0
 - **Container nuovo** (scheda GTM), per i siti che non hanno ancora GTM: il plugin genera da zero un container
   completo con gli ID inseriti, da importare in un container appena creato. Non si parte più dal container di un altro

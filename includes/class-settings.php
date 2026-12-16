@@ -18,6 +18,14 @@ final class LU3G_CT_Settings {
 
 	const OPTION = 'lu3g_ct_settings';
 
+	/** LU3G Booking attivo (1.5.0): il container contiene l'evento purchase delle prenotazioni pagate. */
+	public static function booking_active() {
+		return defined( 'LU3G_BOOKING_VERSION' ) || ( function_exists( 'apply_filters' ) && (bool) apply_filters( 'lu3g_ct_booking_active', false ) );
+	}
+
+	/** Nome evento delle prenotazioni pagate: quello raccomandato da GA4 per gli acquisti. */
+	const BOOKING_EVENT = 'purchase';
+
 	public static function defaults() {
 		return array(
 			// Form
@@ -47,6 +55,7 @@ final class LU3G_CT_Settings {
 			'key_whatsapp'    => 'contact_whatsapp',
 			'key_phone'       => 'contact_phone',
 			'key_email'       => 'contact_email',
+			'key_booking'     => 'booking',     // 1.5.0: chiave Ads delle prenotazioni pagate (LU3G Booking)
 			'value_whatsapp'  => '',
 			'value_phone'     => '',
 			'value_email'     => '',
@@ -149,7 +158,7 @@ final class LU3G_CT_Settings {
 				$errors['country'] = __( 'Paese non valido: usa il codice di due lettere (es. IT).', 'lu3g-conversion-tracker' );
 			}
 		}
-		foreach ( array( 'conversion_key', 'key_whatsapp', 'key_phone', 'key_email' ) as $k ) {
+		foreach ( array( 'conversion_key', 'key_whatsapp', 'key_phone', 'key_email', 'key_booking' ) as $k ) {
 			if ( array_key_exists( $k, $in ) ) {
 				$cur[ $k ] = LU3G_CT_Validate::conversion_key( $in[ $k ] );
 			}

@@ -402,10 +402,10 @@
 		return a;
 	}
 
-	function pushEvent( event, lu3g, user, onDone ) {
+	function pushEvent( event, lu3g, user, onDone, extra ) {
 		var q = dl();
-		q.push( { lu3g: null, lu3g_user_data: null } );
-		q.push( {
+		var reset = { lu3g: null, lu3g_user_data: null };
+		var msg = {
 			event: event,
 			lu3g: lu3g,
 			lu3g_user_data: user,
@@ -416,7 +416,14 @@
 				}
 			},
 			eventTimeout: 2000
+		};
+		// Campi in più degli altri plugin (1.5.0), nello stesso evento: "ecommerce" (GA4) e chiavi lu3g_*.
+		Object.keys( extra || {} ).forEach( function ( k ) {
+			reset[ k ] = null;
+			msg[ k ] = extra[ k ];
 		} );
+		q.push( reset );
+		q.push( msg );
 	}
 
 	function success( form ) {
@@ -758,8 +765,8 @@
 			source: a.info ? a.info.source : '',
 			time: new Date().toISOString(),
 			steps: {
-				detected: { state: 'ok', note: kind === 'form' ? 'adapter elementor_form' : 'link di contatto' },
-				success: { state: kind === 'form' ? 'ok' : 'na', note: kind === 'form' ? 'submit_success di Elementor per questo tentativo' : '' },
+				detected: { state: 'ok', note: kind === 'form' ? 'adapter elementor_form' : ( kind === 'external' ? 'evento da ' + ( a.info ? a.info.source : '' ) : 'link di contatto' ) },
+				success: { state: kind === 'contact' ? 'na' : 'ok', note: kind === 'form' ? 'submit_success di Elementor per questo tentativo' : ( kind === 'external' ? 'confermato dal plugin che lo invia' : '' ) },
 				payload: { state: 'unverified', note: '' },
 				ids: { state: 'na', note: '' },
 				datalayer: { state: 'unverified', note: '' },
@@ -914,6 +921,155 @@
 		} else {
 			ensureBox();
 		}
+	}
+
+	/* ================================================================ eventi da altri plugin (1.5.0) */
+
+	/**
+	 * window.lu3gCT.track( spec ) per gli altri plugin LU3G (es. LU3G Booking: pagamento confermato). Stesse regole dei
+	 * form: schema lu3g, isolamento, test_mode, email e telefono normalizzati e cifrati (SHA-256) solo con ad_user_data
+	 * "granted" e conversioni avanzate attive; mai in chiaro nel dataLayer, mai salvati.
+	 * spec: { event, source, event_id, value, currency, conversion_key, transaction_id, item_id, item_name, quantity,
+	 *         test, email, phone, country, extra: { ecommerce, lu3g_* } }
+	 * Restituisce una Promise con { pushed, event_id, ids } (ids: ok | none | consent | na | error).
+	 */
+	var EXTRA = [ 'transaction_id', 'item_id', 'item_name', 'quantity' ];
+
+	function waitLib( ms ) {
+		return new Promise( function ( resolve ) {
+			loadLib();
+			var t0 = Date.now();
+			( function poll() {
+				if ( libState !== 'loading' || Date.now() - t0 > ms ) {
+					resolve();
+					return;
+				}
+				setTimeout( poll, 50 );
+			}() );
+		} );
+	}
+
+	function track( spec ) {
+		spec = spec && typeof spec === 'object' ? spec : {};
+		var event = String( spec.event || '' );
+		var id = String( spec.event_id || '' ).replace( /[^\w.:-]/g, '' ).slice( 0, 100 ) || K.uuid();
+		var source = String( spec.source || 'external' ).replace( /[^\w]/g, '' ).slice( 0, 40 ) || 'external';
+		var email = typeof spec.email === 'string' ? spec.email : '';
+		var phone = typeof spec.phone === 'string' ? spec.phone : '';
+		var country = typeof spec.country === 'string' ? spec.country.toUpperCase().slice( 0, 2 ) : '';
+		var report = diagStart( 'external', { id: id, info: { key: source, source: source } } );
+		if ( ! K.validateEventName( event ).ok ) {
+			diagStep( report, 'payload', 'error', 'nome evento non valido: evento non inviato' );
+			diagFinish( report );
+			return Promise.resolve( { pushed: false, event_id: id, ids: 'error' } );
+		}
+		var lu3g = {
+			schema_version: K.SCHEMA_VERSION,
+			event_id: id,
+			source: source,
+			page_path: K.cleanPath( location.pathname ),
+			test_mode: !! ( C.test || spec.test )
+		};
+		if ( C.pageId ) {
+			lu3g.page_id = C.pageId;
+		}
+		var v = typeof spec.value === 'number' ? spec.value : parseFloat( spec.value );
+		var cur = String( spec.currency || ( C.defaults && C.defaults.c ) || 'EUR' ).toUpperCase();
+		if ( isFinite( v ) && v >= 0 && K.isCurrency( cur ) ) {
+			lu3g.value = Math.round( v * 100 ) / 100;
+			lu3g.currency = cur;
+		}
+		var key = String( spec.conversion_key || ( C.ext && C.ext.k && C.ext.k[ event ] ) || '' );
+		if ( /^[a-z0-9_]{1,40}$/.test( key ) ) {
+			lu3g.conversion_key = key;
+		}
+		EXTRA.forEach( function ( k ) {
+			var x = spec[ k ];
+			if ( typeof x === 'number' && isFinite( x ) ) {
+				lu3g[ k ] = x;
+			} else if ( typeof x === 'string' && x !== '' ) {
+				lu3g[ k ] = x.slice( 0, 100 );
+			}
+		} );
+		// Campi in più nello stesso evento: "ecommerce" (formato GA4) e chiavi lu3g_* senza dati personali.
+		var extra = {};
+		if ( spec.extra && typeof spec.extra === 'object' ) {
+			Object.keys( spec.extra ).forEach( function ( k ) {
+				if ( k === 'ecommerce' || ( /^lu3g_[a-z0-9_]{1,40}$/.test( k ) && k !== 'lu3g_user_data' ) ) {
+					extra[ k ] = spec.extra[ k ];
+				}
+			} );
+		}
+		spec = null; // nessun riferimento ai dati personali oltre il necessario
+
+		var ids = { state: 'na', reason: '' };
+		var jobs;
+		if ( ! ( C.defaults && C.defaults.ec ) ) {
+			ids = { state: 'na', reason: 'conversioni avanzate disattivate' };
+		} else if ( ! email && ! phone ) {
+			ids = { state: 'none', reason: 'nessuna email o telefono' };
+		} else if ( ! idsAllowed() ) {
+			ids = { state: 'consent', reason: consentState().reason || 'consenso ad_user_data non concesso' };
+		} else if ( ! K.hasSubtle() ) {
+			ids = { state: 'error', reason: 'Web Crypto non disponibile (serve HTTPS): identificatori omessi' };
+		} else {
+			ids = { state: 'pending', reason: '' };
+		}
+		if ( ids.state === 'pending' ) {
+			jobs = ( phone ? waitLib( 3000 ) : Promise.resolve() ).then( function () {
+				var em = email ? K.normalizeEmail( email ) : { value: null, reason: 'assente' };
+				var countries = [];
+				if ( country ) {
+					countries.push( country );
+				}
+				countries.push( ( C.defaults && C.defaults.co ) || 'IT' );
+				var ph = phone ? K.normalizePhone( phone, countries, window.libphonenumber ) : { value: null, reason: 'assente' };
+				email = '';
+				phone = '';
+				ids.email = em.value ? 'ok' : em.reason;
+				ids.phone = ph.value ? 'ok' : ph.reason;
+				return Promise.all( [ em.value ? K.sha256Hex( em.value ) : null, ph.value ? K.sha256Hex( ph.value ) : null ] );
+			} ).then( function ( h ) {
+				var u = {};
+				if ( h[ 0 ] ) {
+					u.sha256_email_address = h[ 0 ];
+				}
+				if ( h[ 1 ] ) {
+					u.sha256_phone_number = h[ 1 ];
+				}
+				return ( u.sha256_email_address || u.sha256_phone_number ) ? u : null;
+			} ).catch( function () {
+				ids = { state: 'error', reason: 'errore nel calcolo degli hash: evento senza identificatori' };
+				return null;
+			} );
+		} else {
+			email = '';
+			phone = '';
+			jobs = Promise.resolve( null );
+		}
+		return jobs.then( function ( user ) {
+			if ( user && ! idsAllowed() ) {
+				user = null;
+				ids = { state: 'consent', reason: 'consenso revocato prima dell\'invio' };
+			} else if ( ids.state === 'pending' ) {
+				ids.state = user ? 'ok' : 'none';
+			}
+			diagPayload( report, event, lu3g, user, ids );
+			pushEvent( event, lu3g, user, function () {
+				diagStep( report, 'gtm_cb', 'ok', 'eventCallback ricevuto' );
+			}, extra );
+			user = null;
+			diagStep( report, 'datalayer', 'ok', 'push eseguito, event_id ' + id );
+			diagFinish( report );
+			return { pushed: true, event_id: id, ids: ids.state };
+		} );
+	}
+
+	window.lu3gCT = { version: C.version, track: track };
+	try {
+		document.dispatchEvent( new CustomEvent( 'lu3g_ct_ready' ) );
+	} catch ( e ) {
+		// browser molto vecchi: chi usa l'API controlla window.lu3gCT
 	}
 
 	/* ================================================================ avvio */

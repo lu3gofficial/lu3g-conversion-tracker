@@ -172,5 +172,28 @@ $tags = array_column( $c['containerVersion']['tag'], null, 'name' );
 ok( false !== strpos( json_encode( $c ), 'G-SOSTITUISCI' ), 'file solo LU3G: segnaposto come prima' );
 ok( ! isset( $tags['LU3G - GA4 - Tag Google'] ) && ! isset( $tags['LU3G - Iubenda (banner dei cookie)'] ), 'file solo LU3G: niente tag Google né Iubenda' );
 
+// 6) LU3G Booking attivo (1.5.0): purchase delle prenotazioni pagate in GA4, Ads (chiave booking) e Meta.
+if ( ! defined( 'LU3G_BOOKING_VERSION' ) ) {
+	define( 'LU3G_BOOKING_VERSION', 'test' );
+}
+list( $c, $v, $tags ) = setup(
+	array(
+		'gtm_ga4_id'    => 'G-TEST12345',
+		'gtm_ads_id'    => '123456789',
+		'gtm_labels'    => array( 'lead' => 'AbC-lead', 'booking' => 'AbC-book' ),
+		'meta_pixel_id' => '1234567890',
+	)
+);
+ok( '' === coherent( $v ), 'prenotazioni: container coerente ' . coherent( $v ) );
+$ga4b = $tags['LU3G - GA4 - prenotazione pagata'] ?? null;
+ok( $ga4b && '{{Event}}' === param( $ga4b, 'eventName' ), 'prenotazioni: tag GA4 purchase presente' );
+ok( $ga4b && false !== strpos( json_encode( $ga4b ), 'transaction_id' ), 'prenotazioni: GA4 riceve transaction_id' );
+ok( isset( $tags['LU3G - Meta - Purchase'] ), 'prenotazioni: Meta Purchase con il pixel' );
+$trig = array_column( $v['trigger'], null, 'name' );
+ok( isset( $trig['LU3G - prenotazioni pagate (produzione)'] ), 'prenotazioni: attivatore di produzione' );
+$ads = json_encode( $trig['LU3G - conversioni Google Ads (produzione)'] ?? array() );
+ok( false !== strpos( $ads, 'purchase' ) && false !== strpos( $ads, 'booking' ), 'prenotazioni: conversione Ads sulla chiave booking' );
+ok( false === strpos( json_encode( $ga4b ), 'user_data' ), 'prenotazioni: GA4 senza dati forniti dall\'utente' );
+
 echo "\n$n prove, $fail fallite\n";
 exit( $fail ? 1 : 0 );

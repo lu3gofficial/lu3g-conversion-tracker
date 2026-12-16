@@ -63,6 +63,9 @@ final class LU3G_CT_GTM {
 		foreach ( LU3G_CT_Settings::active_channels() as $c ) {
 			$keys[] = $c['key'];
 		}
+		if ( LU3G_CT_Settings::booking_active() ) {
+			$keys[] = $g['key_booking'];
+		}
 		foreach ( LU3G_CT_Forms::all() as $f ) {
 			$e      = LU3G_CT_Settings::effective( $f );
 			$keys[] = $e['cfg']['conversion_key'];
@@ -79,7 +82,8 @@ final class LU3G_CT_GTM {
 		$g        = LU3G_CT_Settings::get();
 		$events   = self::form_events();
 		$contact  = $g['contact_event'];
-		$all      = array_values( array_unique( array_merge( $events, array( $contact ) ) ) );
+		$booking  = LU3G_CT_Settings::booking_active() ? LU3G_CT_Settings::BOOKING_EVENT : '';
+		$all      = array_values( array_unique( array_filter( array_merge( $events, array( $contact, $booking ) ) ) ) );
 		$labels   = $g['gtm_labels'];
 		$with_lbl = array_values( array_intersect( self::conversion_keys(), array_keys( array_filter( $labels ) ) ) );
 		$has_ga4  = ! $fresh || '' !== $g['gtm_ga4_id'];
@@ -125,7 +129,7 @@ final class LU3G_CT_GTM {
 				)
 			);
 		};
-		foreach ( array( 'schema_version', 'event_id', 'source', 'form_key', 'form_instance_id', 'form_name', 'page_id', 'page_path', 'value', 'currency', 'conversion_key', 'test_mode', 'contact_type', 'contact_id', 'placement' ) as $k ) {
+		foreach ( array( 'schema_version', 'event_id', 'source', 'form_key', 'form_instance_id', 'form_name', 'page_id', 'page_path', 'value', 'currency', 'conversion_key', 'test_mode', 'contact_type', 'contact_id', 'placement', 'transaction_id', 'item_name' ) as $k ) {
 			$dlv( 'LU3G - ' . $k, 'lu3g.' . $k );
 		}
 		$dlv( 'LU3G - lu3g_user_data', 'lu3g_user_data' );
@@ -224,6 +228,7 @@ final class LU3G_CT_GTM {
 		$prod      = $cond( 'EQUALS', 'LU3G - test_mode', 'false' );
 		$t_forms   = $trig( 'LU3G - eventi form (produzione)', $re( $events ), array( $prod ) );
 		$t_contact = $trig( 'LU3G - ' . $contact . ' (produzione)', $re( array( $contact ) ), array( $prod ) );
+		$t_booking = $booking ? $trig( 'LU3G - prenotazioni pagate (produzione)', $re( array( $booking ) ), array( $prod, $cond( 'EQUALS', 'LU3G - source', 'lu3g_booking' ) ) ) : null;
 		$t_ads     = $with_lbl ? $trig( 'LU3G - conversioni Google Ads (produzione)', $re( $all ), array( $prod, $cond( 'MATCH_REGEX', 'LU3G - conversion_key', $re( $with_lbl ) ) ) ) : null;
 		$t_bridge  = $trig( 'LU3G - tutti gli eventi (bridge diagnostico)', $re( $all ), array() );
 		// Eventi del banner in GTM (es. ^iubenda_) + l'evento del tracker quando il CMP sul sito aggiorna il consenso:
@@ -324,6 +329,30 @@ final class LU3G_CT_GTM {
 			array( $t_contact ),
 			'ga4'
 		);
+		if ( $t_booking ) {
+			// Prenotazione pagata (LU3G Booking, 1.5.0): evento "purchase" raccomandato da GA4, senza dati personali.
+			$tag(
+				'LU3G - GA4 - prenotazione pagata',
+				'gaawe',
+				array(
+					array( 'type' => 'TEMPLATE', 'key' => 'eventName', 'value' => '{{Event}}' ),
+					array( 'type' => 'TEMPLATE', 'key' => 'measurementIdOverride', 'value' => '{{LU3G - GA4 Measurement ID}}' ),
+					$table(
+						array(
+							'transaction_id' => '{{LU3G - transaction_id}}',
+							'value'          => '{{LU3G - value}}',
+							'currency'       => '{{LU3G - currency}}',
+							'item_name'      => '{{LU3G - item_name}}',
+							'event_id'       => '{{LU3G - event_id}}',
+							'page_location'  => '{{LU3G - page_location pulita}}',
+							'lu3g_schema'    => '{{LU3G - schema_version}}',
+						)
+					),
+				),
+				array( $t_booking ),
+				'ga4'
+			);
+		}
 		}
 		if ( $t_ads ) {
 			$tag(
@@ -382,6 +411,16 @@ final class LU3G_CT_GTM {
 				'meta',
 				array_merge( $needs_ads_consent, $setup )
 			);
+			if ( $t_booking ) {
+				$tag(
+					'LU3G - Meta - Purchase',
+					'html',
+					$html( "<script>\nif (window.fbq) { fbq('track', 'Purchase', { value: {{LU3G - value}}, currency: '{{LU3G - currency}}' }, { eventID: '{{LU3G - event_id}}' }); }\n</script>" ),
+					array( $t_booking ),
+					'meta',
+					array_merge( $needs_ads_consent, $setup )
+				);
+			}
 		}
 		$domains = $fresh ? trim( (string) $g['gtm_linker_domains'] ) : '';
 		if ( $fresh || ! $g['has_linker'] ) {

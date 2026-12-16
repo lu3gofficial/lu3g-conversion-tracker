@@ -155,6 +155,8 @@ final class LU3G_CT_Frontend {
 				'co' => $g['country'],
 			),
 			'forms'    => $forms,
+			// Eventi inviati da altri plugin LU3G con window.lu3gCT.track (1.5.0): chiave Ads per nome evento.
+			'ext'      => array( 'k' => LU3G_CT_Settings::booking_active() && '' !== $g['key_booking'] ? array( LU3G_CT_Settings::BOOKING_EVENT => $g['key_booking'] ) : new stdClass() ),
 			'byEl'     => $by_el,
 			'contacts' => array(
 				'on'      => $g['contacts'],

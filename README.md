@@ -86,6 +86,21 @@ Evento contatto:
   Gli oggetti restano comunque nell'array del dataLayer fino al cambio pagina: il reset non li cancella e gli hash non
   sono dati anonimi. Niente cookie, localStorage, sessionStorage o log con contatti o hash.
 
+## Eventi da altri plugin (1.5.0)
+`window.lu3gCT.track( spec )` restituisce una Promise `{ pushed, event_id, ids }`. Usata da **LU3G Booking** sulla
+pagina di esito, a prenotazione pagata o di prova:
+```js
+lu3gCT.track( { event: 'purchase', source: 'lu3g_booking', event_id: '11', transaction_id: '11', value: 1000,
+  currency: 'EUR', item_name: 'San Giuseppe', quantity: 17, test: false, email: '…', phone: '…',
+  extra: { ecommerce: { … }, lu3g_prova: false } } );
+```
+- `email`, `phone` (e `country`) servono solo a calcolare gli hash, con le stesse regole e lo stesso consenso dei form:
+  nel dataLayer arrivano solo `sha256_email_address` / `sha256_phone_number`, mai il testo.
+- `conversion_key`: se manca, quella configurata per l'evento (prenotazioni: impostazione `key_booking`, di serie
+  `booking`).
+- `extra`: solo `ecommerce` e chiavi `lu3g_*`, nello stesso evento (e azzerate prima, come `lu3g`).
+- `test: true` (prove, chiavi di test di Stripe) = `test_mode: true`: gli attivatori di produzione lo escludono.
+
 ## Canali personalizzati (1.2.0)
 Scheda **Canali**: WhatsApp, telefono ed email sono sempre pronti. In più, regole con nome, chiave Ads e valore.
 Una regola riconosce il link in uno di tre modi:
